@@ -1,8 +1,6 @@
-import openai
 import logging
-from config.settings import OPENAI_API_KEY
 
-openai.api_key = OPENAI_API_KEY
+from core.llm_client import ConfigurationError, get_llm_client
 
 
 def review_file_content(file_path, content):
@@ -17,15 +15,9 @@ def review_file_content(file_path, content):
     """
 
     try:
-        response = openai.ChatCompletion.create(
-            model="gpt-4",
-            messages=[
-                {"role": "system", "content": "Tu es un tech lead qui fait des revues de code."},
-                {"role": "user", "content": prompt}
-            ]
-        )
-
-        review_text = response['choices'][0]['message']['content']
+        review_text = get_llm_client().complete(prompt)
+        if not review_text.strip():
+            raise ValueError("Réponse vide")
         comments = {}
 
         for line in review_text.split("\n"):
@@ -35,11 +27,14 @@ def review_file_content(file_path, content):
                     line_number = int(parts[0].split(":")[1].strip())
                     comment = parts[1].split("commentaire:")[1].strip()
                     comments[line_number] = comment
-                except Exception as e:
-                    logging.warning(f"Impossible de parser la ligne: {line}")
+                except (IndexError, ValueError):
+                    logging.warning("Format de commentaire inattendu")
 
         return comments
 
+    except ConfigurationError as exc:
+        logging.error("Configuration LLM invalide (%s)", exc)
+        return {}
     except Exception as e:
-        logging.error(f"Erreur lors de la review par LLM: {e}")
+        logging.error("Échec de la revue LLM (%s)", type(e).__name__)
         return {}
